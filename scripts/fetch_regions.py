@@ -25,15 +25,21 @@ BASE = "https://download.geofabrik.de"
 USER_AGENT = "gpxnavigation-tiles (https://github.com/lsterckx/gpxnavigation-tiles)"
 
 
-def retry(what: str, action, attempts: int = 3):
-    """Voert `action` uit; mislukt ze (time-out of verbroken verbinding bij Geofabrik), dan na 30 en 60 s opnieuw."""
+# Wachttijden tussen de pogingen (s). 01/12/2026: Geofabrik was voor bijna alle gebieden tegelijk
+# onbereikbaar ("Network is unreachable"); drie pogingen over anderhalve minuut waren te weinig.
+RETRY_WAITS = [30, 60, 120, 240, 300, 300]
+
+
+def retry(what: str, action, attempts: int = len(RETRY_WAITS) + 1):
+    """Voert `action` uit; mislukt ze (time-out of verbroken verbinding bij Geofabrik), dan opnieuw na
+    30 s, 1, 2, 4, 5 en 5 minuten (ongeveer 17 minuten in totaal)."""
     for attempt in range(1, attempts + 1):
         try:
             return action()
         except (OSError, http.client.HTTPException) as e:
             if attempt == attempts:
                 raise
-            wait = 30 * attempt
+            wait = RETRY_WAITS[min(attempt - 1, len(RETRY_WAITS) - 1)]
             print(f"    {what}: {e} - opnieuw over {wait} s (poging {attempt + 1}/{attempts})", flush=True)
             time.sleep(wait)
 
