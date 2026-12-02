@@ -1,8 +1,12 @@
 # Elke maand de tegels maken en opladen naar Cloudflare R2, in een gesplitste run:
 #
-#   plan   -> welke gebieden (enabled in regions.yml), tests
-#   part   -> één job per gebied, tegelijk: downloaden bij Geofabrik, wegtegels, watertegels, haltes,
-#             omgevingsgegevens.
+#   plan     -> welke gebieden (enabled in regions.yml), tests
+#   download -> op de eigen Mac (self-hosted runner, label "gpxnavigation"), één gebied na het andere: .osm.pbf en
+#               .poly bij Geofabrik, doorgegeven als artefact. Sinds 12/2026 weigert download.geofabrik.de verbindingen
+#               van GitHub-servers bij Amazon (AWS): "Connection refused" over IPv4, en IPv6 hebben die servers niet
+#               (zie de workflow "Diagnose Geofabrik"). Staat de Mac niet aan, dan wacht deze job tot 24 uur.
+#               De avond voordien komt er een herinneringsmail (workflow "Herinnering Mac").
+#   part     -> één job per gebied, tegelijk (GitHub-servers): wegtegels, watertegels, haltes, omgevingsgegevens.
 #             De eigen tegels (ver van elk ander gebied) worden meteen opgeladen; de randtegels gaan als artefact
 #             naar merge (zie scripts/parts_common.py).
 #   merge  -> randtegels samenvoegen en opladen (scripts/merge_parts.py), verdwenen tegels wissen, overzichts-
@@ -19,6 +23,7 @@
 #   activiteit).
 # - Met de hand starten: Actions -> Tegels maken en opladen -> Run workflow.
 #
+# Nodig: de self-hosted runner op de Mac (README.md, "Mac als runner").
 # Nodige secrets: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (zie het plan van aanpak, fase 0);
 # voor de mail MAIL_USERNAME en MAIL_PASSWORD.
 
@@ -83,13 +88,55 @@ jobs:
           echo "regions=$regions" >> "$GITHUB_OUTPUT"
           echo "Gebieden: $regions"
 
-  part:
+  # Downloaden bij Geofabrik op de eigen Mac. Eén runner = één job tegelijk, dus de gebieden na elkaar (ook
+  # vriendelijk voor Geofabrik). Op de Mac staat telkens maar één gebied (vrije schijfruimte).
+  download:
     needs: plan
+    runs-on: [self-hosted, macOS, gpxnavigation]
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        region: ${{ fromJSON(needs.plan.outputs.regions) }}
+    env:
+      REGION: ${{ matrix.region }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Downloaden bij Geofabrik
+        run: |
+          # De Mac niet laten inslapen tijdens deze job (download en opladen als artefact).
+          caffeinate -i -t 7200 >/dev/null 2>&1 &
+          venv="$HOME/Library/Caches/gpxnavigation-tiles/venv"
+          [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
+          "$venv/bin/pip" install -q --disable-pip-version-check pyyaml
+          "$venv/bin/python" scripts/fetch_regions.py --only "$REGION" --data "$RUNNER_TEMP/data"
+
+      - name: .osm.pbf doorgeven
+        uses: actions/upload-artifact@v4
+        with:
+          name: pbf-${{ matrix.region }}
+          path: ${{ runner.temp }}/data/${{ matrix.region }}.osm.pbf
+          retention-days: 1
+          compression-level: 0   # al gecomprimeerd
+
+      - name: .poly doorgeven
+        uses: actions/upload-artifact@v4
+        with:
+          name: poly-${{ matrix.region }}
+          path: ${{ runner.temp }}/data/${{ matrix.region }}.poly
+          retention-days: 1
+
+      - name: Opruimen
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/data"
+
+  part:
+    needs: [plan, download]
     runs-on: ubuntu-24.04
     timeout-minutes: 300   # GitHub staat maximaal 360 toe
     strategy:
       fail-fast: false
-      # Niet te veel tegelijk downloaden bij Geofabrik.
       max-parallel: 4
       matrix:
         region: ${{ fromJSON(needs.plan.outputs.regions) }}
@@ -99,11 +146,18 @@ jobs:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
 
-      - name: Downloaden bij Geofabrik
-        run: |
-          python3 scripts/fetch_regions.py --only "$REGION"
-          # De omtrek van alle gebieden: om te weten welke tegels randtegels zijn.
-          python3 scripts/fetch_regions.py --polys-only
+      - name: .osm.pbf van de Mac ophalen
+        uses: actions/download-artifact@v4
+        with:
+          name: pbf-${{ matrix.region }}
+          path: data
+
+      - name: .poly van alle gebieden ophalen (om te weten welke tegels randtegels zijn)
+        uses: actions/download-artifact@v4
+        with:
+          pattern: poly-*
+          path: data
+          merge-multiple: true
 
       - name: Wegtegels maken
         run: python3 scripts/build_tiles.py --part "$REGION" --max-gb 8
@@ -279,7 +333,7 @@ jobs:
   # Op het einde altijd een mail met het resultaat (ook als een gebied of het samenvoegen mislukte).
   # Nodige secrets: MAIL_USERNAME (Gmail-adres, ook de ontvanger) en MAIL_PASSWORD (app-wachtwoord van Google).
   report:
-    needs: [plan, part, merge]
+    needs: [plan, download, part, merge]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -299,6 +353,7 @@ jobs:
           MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
           GITHUB_TOKEN: ${{ github.token }}
           RESULT_PLAN: ${{ needs.plan.result }}
+          RESULT_DOWNLOAD: ${{ needs.download.result }}
           RESULT_PART: ${{ needs.part.result }}
           RESULT_MERGE: ${{ needs.merge.result }}
         run: python3 scripts/report_mail.py --dir report

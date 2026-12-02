@@ -115,3 +115,22 @@ Op het einde van elke run (ook als ze mislukt) stuurt de job **report** een mail
 grootte), hoeveel tegels gewist zijn, en bij een fout in het samenvoegen de laatste regels. Via Gmail; nodige
 secrets: `MAIL_USERNAME` (het Gmail-adres, ook de ontvanger) en `MAIL_PASSWORD` (een app-wachtwoord van Google).
 Zonder die secrets wordt er geen mail verstuurd. Het adres staat nergens in de repository.
+
+## Mac als runner (downloaden bij Geofabrik)
+
+Sinds 12/2026 weigert `download.geofabrik.de` verbindingen van een deel van de GitHub-servers (bij Amazon/AWS:
+"Connection refused" over IPv4; IPv6 hebben ze niet). Daarom downloadt de job `download` van "Tegels maken en
+opladen" op de eigen Mac (self-hosted runner, labels `self-hosted, macOS, gpxnavigation`), één gebied na het andere,
+en geeft de bestanden als artefact door aan de andere jobs. De workflow "Diagnose Geofabrik" test de verbinding
+vanaf GitHub-servers; `fetch_regions.py --diagnose` doet hetzelfde op de eigen computer.
+
+- De runner staat in `~/actions-runner-gpxnavigation` en start vanzelf bij het aanmelden (launchd):
+  `./svc.sh status`, `./svc.sh stop`, `./svc.sh start`.
+- De avond voor de run (laatste dag van de maand) komt een herinneringsmail (workflow "Herinnering Mac").
+- Staat de Mac niet aan, dan wacht de download tot 24 uur. Daarna mislukt de run; start ze later met de hand:
+  Actions -> Tegels maken en opladen -> Run workflow, of `gh workflow run tiles.yml`.
+- Opnieuw installeren: een token via `gh api -X POST repos/lsterckx/gpxnavigation-tiles/actions/runners/registration-token -q .token`,
+  dan `./config.sh --url https://github.com/lsterckx/gpxnavigation-tiles --token <token> --name mac-gpxnavigation --labels gpxnavigation`
+  en `./svc.sh install && ./svc.sh start`.
+- De repository is openbaar: workflows van pull requests van buitenstaanders vragen altijd eerst goedkeuring
+  (Settings -> Actions). Keur er nooit een goed die `self-hosted` gebruikt.

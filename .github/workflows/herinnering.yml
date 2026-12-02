@@ -1,0 +1,33 @@
+# Herinneringsmail op de laatste dag van de maand: de Mac moet de volgende dag aan staan, want de run
+# "Tegels maken en opladen" downloadt daar bij Geofabrik (zie tiles.yml, job download).
+# Met de hand starten (Run workflow, "force" aan) stuurt de mail meteen, om te testen.
+# Nodige secrets: MAIL_USERNAME en MAIL_PASSWORD (dezelfde als voor de resultaatmail).
+
+name: Herinnering Mac
+
+on:
+  schedule:
+    # Dag 28 tot 31 om 16:00 UTC (17:00 of 18:00 in België); het script mailt alleen op de laatste dag.
+    - cron: "0 16 28-31 * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Nu versturen, ook als het niet de laatste dag van de maand is"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  reminder:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Herinneringsmail
+        env:
+          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+          FORCE: ${{ inputs.force && '--force' || '' }}
+        run: python3 scripts/report_mail.py --reminder $FORCE
