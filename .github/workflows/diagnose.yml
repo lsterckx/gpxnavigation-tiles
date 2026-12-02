@@ -1,0 +1,59 @@
+# Diagnose van de verbinding met Geofabrik vanaf een GitHub-server (01/12/2026: "Network is unreachable").
+# Met de hand starten: Actions -> Diagnose Geofabrik -> Run workflow. Draait op drie servers tegelijk, omdat
+# sommige gebieden soms wel lukten (andere server, ander IP-adres).
+
+name: Diagnose Geofabrik
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        server: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Netwerk van de server
+        run: |
+          echo "--- publiek IPv4-adres"; curl -4 -sS --max-time 10 https://api.ipify.org || true; echo
+          echo "--- publiek IPv6-adres"; curl -6 -sS --max-time 10 https://api64.ipify.org || true; echo
+          echo "--- routes IPv4"; ip -4 route || true
+          echo "--- routes IPv6"; ip -6 route || true
+          echo "--- resolv.conf"; cat /etc/resolv.conf || true
+          echo "--- proxy-variabelen"; env | grep -i proxy || echo "geen"
+
+      - name: Adressen (DNS)
+        run: |
+          for h in download.geofabrik.de www.geofabrik.de; do
+            echo "=== $h"
+            echo "A:";    dig +short A "$h"    || true
+            echo "AAAA:"; dig +short AAAA "$h" || true
+            echo "getent ahosts:"; getent ahosts "$h" || true
+          done
+
+      - name: curl -4 en -6 (alleen headers en fouten)
+        run: |
+          for url in \
+            https://download.geofabrik.de/europe/belgium-latest.osm.pbf.md5 \
+            https://download.geofabrik.de/europe/belgium.poly \
+            https://www.geofabrik.de/ ; do
+            for fam in 4 6; do
+              echo "=================== curl -$fam $url"
+              # -v gaat naar stderr; de inhoud weggooien, alleen de verbinding, headers en de fout tonen.
+              curl -$fam -v -sS -o /dev/null --max-time 20 "$url" 2>&1 \
+                | grep -E '^(\*|< |curl:)' | grep -viE 'certificate|CAfile|CApath|TLS|SSL|ALPN|subject|issuer|expire|start date' || true
+            done
+          done
+
+      - name: Python per adres
+        run: |
+          pip install -q pyyaml
+          python3 scripts/fetch_regions.py --diagnose

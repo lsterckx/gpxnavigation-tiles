@@ -7,6 +7,10 @@ Gebruik:
     python3 scripts/fetch_regions.py --regions regions.yml --data data
     python3 scripts/fetch_regions.py --only belgium
     python3 scripts/fetch_regions.py --polys-only      # alleen de omtrek van alle gebieden (gesplitste run)
+    python3 scripts/fetch_regions.py --diagnose        # verbinding met Geofabrik per adres (IPv4 en IPv6) testen
+
+Mislukt een verbinding, dan wordt per adres van de server (IPv4 en IPv6 apart) de fout gelogd: Python probeert de
+adressen na elkaar en toont zelf alleen de fout van het laatste.
 """
 
 from __future__ import annotations
@@ -15,8 +19,11 @@ import argparse
 import hashlib
 import http.client
 import os
+import socket
 import sys
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 
 import yaml
@@ -30,13 +37,43 @@ USER_AGENT = "gpxnavigation-tiles (https://github.com/lsterckx/gpxnavigation-til
 RETRY_WAITS = [30, 60, 120, 240, 300, 300]
 
 
-def retry(what: str, action, attempts: int = len(RETRY_WAITS) + 1):
+def address_report(url: str, timeout: float = 15) -> None:
+    """Logt per adres van de server (IPv4 en IPv6 apart) of een TCP-verbinding lukt, en anders de fout."""
+    u = urllib.parse.urlsplit(url)
+    host, port = u.hostname, u.port or (443 if u.scheme == "https" else 80)
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError as e:
+        print(f"      {host}: adres opzoeken mislukt: {e}", flush=True)
+        return
+    seen = set()
+    for family, socktype, proto, _, sockaddr in infos:
+        if sockaddr[0] in seen:
+            continue
+        seen.add(sockaddr[0])
+        label = "IPv4" if family == socket.AF_INET else "IPv6"
+        t0 = time.time()
+        try:
+            with socket.socket(family, socktype, proto) as s:
+                s.settimeout(timeout)
+                s.connect(sockaddr)
+            result = "verbinding gelukt"
+        except OSError as e:
+            result = f"FOUT {e}"
+        print(f"      {host} {label} {sockaddr[0]}: {result} ({time.time() - t0:.1f} s)", flush=True)
+
+
+def retry(what: str, action, url: str | None = None, attempts: int = len(RETRY_WAITS) + 1):
     """Voert `action` uit; mislukt ze (time-out of verbroken verbinding bij Geofabrik), dan opnieuw na
-    30 s, 1, 2, 4, 5 en 5 minuten (ongeveer 17 minuten in totaal)."""
+    30 s, 1, 2, 4, 5 en 5 minuten (ongeveer 17 minuten in totaal). Bij een verbindingsfout wordt per adres
+    (IPv4 en IPv6) de fout gelogd."""
     for attempt in range(1, attempts + 1):
         try:
             return action()
         except (OSError, http.client.HTTPException) as e:
+            print(f"    {what}: {e}", flush=True)
+            if url and not isinstance(e, urllib.error.HTTPError):
+                address_report(url)
             if attempt == attempts:
                 raise
             wait = RETRY_WAITS[min(attempt - 1, len(RETRY_WAITS) - 1)]
@@ -82,7 +119,18 @@ def main():
     ap.add_argument("--data", default="data")
     ap.add_argument("--only", nargs="*", help="alleen deze gebieden (id's uit regions.yml)")
     ap.add_argument("--polys-only", action="store_true", help="alleen de .poly-bestanden (klein), geen .osm.pbf")
+    ap.add_argument("--diagnose", action="store_true", help="verbinding met Geofabrik per adres testen en stoppen")
     args = ap.parse_args()
+
+    if args.diagnose:
+        for url in (BASE, "https://www.geofabrik.de"):
+            print(url)
+            address_report(url)
+        try:
+            print(f"  GET controlesom België: {get(f'{BASE}/europe/belgium-latest.osm.pbf.md5').decode().strip()}")
+        except (OSError, http.client.HTTPException) as e:
+            print(f"  GET controlesom België: FOUT {e}")
+        return
 
     with open(args.regions, encoding="utf-8") as f:
         regions = yaml.safe_load(f)["regions"]
@@ -98,11 +146,11 @@ def main():
         print(f"{r['name']} ({src})")
         if args.polys_only:
             with open(poly, "wb") as f:
-                f.write(retry("omtrek", lambda: get(f"{BASE}/{src}.poly")))
+                f.write(retry("omtrek", lambda: get(f"{BASE}/{src}.poly"), f"{BASE}/{src}.poly"))
             continue
 
         def checksum() -> str:
-            return retry("controlesom", lambda: get(f"{BASE}/{src}-latest.osm.pbf.md5")).decode().split()[0]
+            return retry("controlesom", lambda: get(f"{BASE}/{src}-latest.osm.pbf.md5"), BASE).decode().split()[0]
 
         expected = checksum()
         if os.path.exists(pbf) and md5(pbf) == expected:
@@ -112,7 +160,7 @@ def main():
             # controlesom klopte niet), of de download kan onvolledig zijn.
             for attempt in range(1, 4):
                 print("  .osm.pbf downloaden" + (f" (poging {attempt}/3)" if attempt > 1 else ""))
-                retry("download", lambda: download(f"{BASE}/{src}-latest.osm.pbf", pbf))
+                retry("download", lambda: download(f"{BASE}/{src}-latest.osm.pbf", pbf), BASE)
                 got = md5(pbf)
                 if got == expected:
                     break
@@ -128,7 +176,7 @@ def main():
                 time.sleep(30)
 
         with open(poly, "wb") as f:
-            f.write(retry("omtrek", lambda: get(f"{BASE}/{src}.poly")))
+            f.write(retry("omtrek", lambda: get(f"{BASE}/{src}.poly"), f"{BASE}/{src}.poly"))
 
 
 if __name__ == "__main__":
