@@ -23,6 +23,7 @@ jobs:
 
       - name: Netwerk van de server
         run: |
+          echo "--- cloud en regio van de server"; grep -hE '"(cloud|region)"' /opt/runner/*.json 2>/dev/null || true
           echo "--- publiek IPv4-adres"; curl -4 -sS --max-time 10 https://api.ipify.org || true; echo
           echo "--- publiek IPv6-adres"; curl -6 -sS --max-time 10 https://api64.ipify.org || true; echo
           echo "--- routes IPv4"; ip -4 route || true
@@ -44,7 +45,9 @@ jobs:
           for url in \
             https://download.geofabrik.de/europe/belgium-latest.osm.pbf.md5 \
             https://download.geofabrik.de/europe/belgium.poly \
-            https://www.geofabrik.de/ ; do
+            http://download.geofabrik.de/europe/belgium-latest.osm.pbf.md5 \
+            https://www.geofabrik.de/ \
+            https://download.openstreetmap.fr/polygons/europe/belgium.poly ; do
             for fam in 4 6; do
               echo "=================== curl -$fam $url"
               # -v gaat naar stderr; de inhoud weggooien, alleen de verbinding, headers en de fout tonen.
