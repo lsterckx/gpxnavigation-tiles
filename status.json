@@ -1,6 +1,6 @@
 {
-  "generated": "2026-11-04T20:17:01+00:00",
-  "duration_seconds": 1364,
+  "generated": "2026-12-02T14:04:42+00:00",
+  "duration_seconds": 1094,
   "regions": [
     "belgium",
     "netherlands",
@@ -15,22 +15,22 @@
     "lorraine",
     "austria"
   ],
-  "tiles": 284694,
-  "tiles_complete": 279692,
-  "tiles_empty": 8120,
+  "tiles": 284695,
+  "tiles_complete": 279694,
+  "tiles_empty": 8097,
   "tiles_merged": 14328,
-  "ways": 17587424,
-  "crossing_nodes": 1310834,
+  "ways": 17662865,
+  "crossing_nodes": 1320406,
   "ways_skipped_incomplete": 0,
-  "bytes_total": 3249520396,
-  "bytes_median": 7907,
-  "bytes_p95": 31591,
-  "bytes_max": 408265,
+  "bytes_total": 3259210814,
+  "bytes_median": 7930,
+  "bytes_p95": 31680,
+  "bytes_max": 408443,
   "largest_tiles": [
     {
       "tile": "14/7934/6144.json.gz",
-      "bytes": 408265,
-      "elements": 8795
+      "bytes": 408443,
+      "elements": 8800
     },
     {
       "tile": "14/7799/6128.json.gz",
@@ -39,43 +39,43 @@
     },
     {
       "tile": "14/8028/6367.json.gz",
-      "bytes": 362397,
+      "bytes": 362469,
       "elements": 7268
     },
     {
       "tile": "14/8289/6117.json.gz",
-      "bytes": 335660,
-      "elements": 5243
+      "bytes": 336184,
+      "elements": 5253
     },
     {
       "tile": "14/8024/6060.json.gz",
-      "bytes": 328567,
-      "elements": 5562
+      "bytes": 328966,
+      "elements": 5572
     },
     {
       "tile": "14/8291/6118.json.gz",
-      "bytes": 324960,
-      "elements": 6700
+      "bytes": 325923,
+      "elements": 6715
     },
     {
       "tile": "14/7933/6144.json.gz",
-      "bytes": 323106,
-      "elements": 6383
+      "bytes": 323282,
+      "elements": 6388
     },
     {
       "tile": "14/8151/6103.json.gz",
-      "bytes": 315284,
+      "bytes": 315415,
       "elements": 5958
     },
     {
       "tile": "14/8289/6119.json.gz",
-      "bytes": 312658,
-      "elements": 6319
+      "bytes": 314931,
+      "elements": 6373
     },
     {
       "tile": "14/7783/6278.json.gz",
-      "bytes": 311292,
-      "elements": 2949
+      "bytes": 311471,
+      "elements": 2953
     }
   ]
 }
